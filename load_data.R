@@ -1,9 +1,11 @@
 # =============================================================================
 # load_data.R
 #
-# Shared by 01_cruise_density.R and 02_segment_density.R: constants, and the
-# on-effort, on-transect effort and sightings, filtered exactly as in the
-# CalCOFI cetacean density paper. Run from inside this folder.
+# Shared by 01_cruise_density.R and 02_subsegment_data.R: constants, the
+# on-effort, on-transect effort and sightings filtered as in the CalCOFI
+# cetacean density paper (effort, sightings; used by 01), and all on-effort
+# effort and sightings (effort_all, sightings_all; used by 02).
+# Run from inside this folder.
 # =============================================================================
 
 suppressMessages({
@@ -73,8 +75,17 @@ if (span_of(sig_file) != SPAN) stop("The segments and sightings files cover diff
 out_name <- function(stem, ext = "csv") file.path(out_path, paste0(stem, "_", SPAN, ".", ext))
 message("Input: ", basename(seg_file), ", ", basename(sig_file), " (outputs labelled ", SPAN, ")")
 
-effort <- read.csv(seg_file, na.strings = "", stringsAsFactors = FALSE) %>%
-  mutate(Cruise = ifelse(Cruise %in% names(cruise_recode), cruise_recode[Cruise], Cruise)) %>%
+# All on-effort segments and sightings, unfiltered (used by 02)
+effort_all <- read.csv(seg_file, na.strings = "", stringsAsFactors = FALSE) %>%
+  mutate(Cruise = ifelse(Cruise %in% names(cruise_recode), cruise_recode[Cruise], Cruise))
+sightings_all <- read.csv(sig_file, na.strings = "", stringsAsFactors = FALSE) %>%
+  mutate(Cruise = ifelse(Cruise %in% names(cruise_recode), cruise_recode[Cruise], Cruise),
+         Species1     = toupper(Species1),
+         f_obs_height = factor(ifelse(ObsHeight_m_ <= 9, "A", ifelse(ObsHeight_m_ <= 12, "B", "C")),
+                               levels = c("A", "B", "C")))
+
+# On transect only (used by 01)
+effort <- effort_all %>%
   filter(TransectFlag == "ON", SegmentLength_km >= MIN_SEGMENT_KM) %>%
   mutate(Date    = as.Date(StartDateTimeLocal),
          mid_lat = (StartLat + EndLat) / 2,
@@ -101,15 +112,11 @@ cruise_meta <- data.frame(
 message(nrow(transects), " survey days across ", length(all_cruises), " cruises")
 
 # ── Sightings (same filters as 01_load_data.R) ─────────────────────────────────
-sightings <- read.csv(sig_file, na.strings = "", stringsAsFactors = FALSE) %>%
-  mutate(Cruise = ifelse(Cruise %in% names(cruise_recode), cruise_recode[Cruise], Cruise)) %>%
+sightings <- sightings_all %>%
   filter(OriginalEffortFlag_ON_OFF_ == "ON", OriginalTransect_ON_OFF_ == "ON") %>%
   filter(segID_ON_Effort %in% effort$SegmentID) %>%
   filter(!is.na(perp_dist_m), !is.na(Best), !is.na(Bft)) %>%
-  mutate(Species1     = toupper(Species1),
-         Date         = as.Date(Date_Time_Local_),
-         f_obs_height = factor(ifelse(ObsHeight_m_ <= 9, "A", ifelse(ObsHeight_m_ <= 12, "B", "C")),
-                               levels = c("A", "B", "C")))
+  mutate(Date = as.Date(Date_Time_Local_))
 
 # ── Selected detection function specifications ─────────────────────────────────
 spec <- read.csv(file.path(data_path, "distance_summary.csv"), stringsAsFactors = FALSE)
